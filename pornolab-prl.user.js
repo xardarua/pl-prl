@@ -5,7 +5,7 @@
 // @grant       GM_getValue
 // @grant       GM_setValue
 // @grant       GM_setClipboard
-// @version     0.40
+// @version     0.41
 // ==/UserScript==
 (() => {
   const LOG_TOPIC_ID = 2825010;
@@ -421,13 +421,25 @@
       let url = document.location.origin + "/forum/viewtopic.php?t=" +
           LOG_TOPIC_ID;
       let doc = document.implementation.createHTMLDocument();
-      doc.documentElement.innerHTML = await jqAjax("get", url);
       let entries = [];
-      $(".post_body", doc).slice(1).each((i, post) => {
-        Array.prototype.push.apply(
-          entries,
-          post.textContent.trim().split("\n").map(l => l.split(",")));
-      });
+      let visited = new Set();
+      while (url && !visited.has(url)) {
+        visited.add(url);
+        doc.documentElement.innerHTML = await jqAjax("get", url);
+        $(".post_body", doc).each((i, post) => {
+          if (isHeadPost($(post).closest("tbody"))) return;
+          let text = post.textContent.trim();
+          if (!text) return;
+          for (let line of text.split("\n")) {
+            line = line.trim();
+            if (line) entries.push(line.split(","));
+          }
+        });
+        let nextHref = $("a.pg:contains(След.), .pg a:contains(След.)", doc)
+          .first()
+          .attr("href");
+        url = nextHref ? new URL(nextHref, url).href : null;
+      }
       return entries.map(parse);
     }
     async function summarize(entries, range) {
@@ -847,11 +859,13 @@
   }
   class PostingUnreadError extends Error {
     constructor(request) {
+      super("В теме есть новые, измененные или непрочитанные сообщения.");
       this.name = this.constructor.name;
     }
   }
   class PostingCoalesceError extends Error {
     constructor(request) {
+      super("Форум объединил сообщение с постом " + request);
       this.name = this.constructor.name;
     }
   }
